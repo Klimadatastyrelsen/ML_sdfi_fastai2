@@ -9,6 +9,7 @@ import rasterio
 import pathlib
 import sys
 import json
+import ML_sdfi_fastai2.height_channels as height_channels
 
 
 """
@@ -237,12 +238,15 @@ def load_all_datasources_for_image(path,experiment_settings_dict):
         #loaded_images.append(without_unwanted_channels)
     loaded_images_as_array= np.array(as_array,dtype=np.float32)
 
-    #set all no value data (typical -99999) to 0 
-    # Set all values less than -100 to 0
-    loaded_images_as_array[loaded_images_as_array < -100] = 0
+    # No-data values (typically -9999) become 0. In "ndsm" mode DSM is also turned into height above ground.
+    # ML_geo_production does the same in patch_dataset.py, so training and production see the same values.
+    if height_channels.validate_height_mode(experiment_settings_dict.get("height_mode")) == "ndsm":
+        dsm_idx, dtm_idx = height_channels.find_height_channels(experiment_settings_dict["datatypes"], experiment_settings_dict["channels"])
+        height_channels.to_height_above_ground(loaded_images_as_array, dsm_idx, dtm_idx)
+    else:
+        height_channels.replace_nodata(loaded_images_as_array)
 
-
-    return  loaded_images_as_array#loaded_images_as_array
+    return  loaded_images_as_array
 
 
 

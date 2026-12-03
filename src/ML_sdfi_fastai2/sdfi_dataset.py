@@ -46,6 +46,17 @@ import pathlib
 from fastai.data.external import untar_data, URLs
 import ML_sdfi_fastai2.transforms.sdfi_transforms as sdfi_transforms
 import ML_sdfi_fastai2.ImageBlockReplacement as ImageBlockReplacement
+import ML_sdfi_fastai2.height_channels as height_channels
+
+
+class CentreDTM(DisplayedTransform):
+    """Batch transform for height_mode "ndsm": subtract each patch's mean from its DTM channel.
+
+    order 9 runs it on the raw values (metres), before IntToFloatTensor (10, divides by 255) and Normalize (99).
+    """
+    order = 9
+    def __init__(self, dtm_idx): store_attr()
+    def encodes(self, x:TensorImage): return height_channels.centre_dtm(x, self.dtm_idx)
 
 '''
 def get_channel(channel,extra_channel_shape ,path):
@@ -522,6 +533,11 @@ def get_dataset(experiment_settings_dict):
     #multichannel_stats = ([0.485, 0.456, 0.406,nir_mean], [0.229, 0.224, 0.225,nir_std])
 
     batch_tfms=[Normalize.from_stats(*multichannel_stats)]
+    if height_channels.validate_height_mode(experiment_settings_dict.get("height_mode")) == "ndsm":
+        #"ndsm" mode: the DTM channel is centred per patch. Has to happen after cropping, so it is a batch transform.
+        #No split_idx: training, validation and inference (test_dl) all get it.
+        _, dtm_idx = height_channels.find_height_channels(experiment_settings_dict["datatypes"], experiment_settings_dict["channels"])
+        batch_tfms.insert(0, CentreDTM(dtm_idx))
     #This worked but I got problems with Normalize.encode(wants a tensorimage) (in site-packages/fastai/data/transforms.py) so we could replace normalize with NormalizeMultichannelImage
 
     

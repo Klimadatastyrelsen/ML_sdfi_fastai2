@@ -66,6 +66,19 @@ def main():
         if ret != 0:
             return ret
 
+        # Same tile -> same tensor in training, validation, inference and ML_geo_production
+        log_section(LOG_PATH, "=== verify_pipeline_parity.py ===")
+        ret = stream_run(
+            f"{sys.executable} -W ignore verify_pipeline_parity.py",
+            LOG_PATH,
+            cwd=repo_root,
+            env=env_geotiff,
+            timeout=TIMEOUT_PER_CONFIG,
+        )
+        log_message(LOG_PATH, f"Exit code: {ret}")
+        if ret != 0:
+            return ret
+
         test_configs = sorted(configs_dir.glob("test*.ini"))
         if not test_configs:
             log_section(LOG_PATH, "=== No test* configs found ===")
