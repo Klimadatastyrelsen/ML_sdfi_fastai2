@@ -694,6 +694,87 @@ class PixelAccuracy(Metric):
         return self.correct / self.total if self.total else 0.0
 
 
+def prune_epoch_checkpoints(model_folder, job_name, keep_epochs):
+    """Delete ``{job_name}_{epoch}.pth`` files whose epoch is not in ``keep_epochs``.
+
+    The unsuffixed ``{job_name}.pth`` (the model written at the end of training) is left alone.
+    """
+    folder = pathlib.Path(model_folder)
+    prefix = f"{job_name}_"
+    removed = []
+    for path in folder.glob(prefix + "*.pth"):
+        epoch_text = path.name[len(prefix):-len(".pth")]
+        if epoch_text.isdigit() and int(epoch_text) not in keep_epochs:
+            path.unlink()
+            removed.append(path.name)
+    return removed
+
+
+class OnlyKeepBestAndLast(Callback):
+    """Keep the best-valid-loss epoch, the best pixel-accuracy epoch, and the latest epoch.
+
+    Runs after SaveModelCallback (order 61), which has just written ``{job_name}_{epoch}.pth``.
+    ``{job_name}.pth`` is written once, at the end of training, and is the last epoch.
+    Other epoch checkpoints are deleted. If ``pixel_accuracy`` is not logged, only the
+    best valid loss and the last epoch are kept.
+    """
+    order = 62
+
+    def __init__(self, fname, model_folder):
+        self.fname = str(fname)
+        self.model_folder = pathlib.Path(model_folder)
+        self.best_value = float("inf")
+        self.best_epoch = None
+        self.best_accuracy = float("-inf")
+        self.best_accuracy_epoch = None
+
+    def _logged(self, names, key):
+        """Value of one logged column. ``final_record`` has no epoch entry, so the index is one less."""
+        if key not in names or self.learn.final_record is None:
+            return None
+        return float(self.learn.final_record[names.index(key) - 1])
+
+    def _keep_epochs(self, last_epoch):
+        keep = {last_epoch, self.best_epoch}
+        if self.best_accuracy_epoch is not None:
+            keep.add(self.best_accuracy_epoch)
+        return keep
+
+    def after_epoch(self):
+        names = list(self.recorder.metric_names)
+        if "valid_loss" not in names or self.learn.final_record is None:
+            print("only_keep_best: valid_loss was not logged this epoch, keeping every checkpoint")
+            return
+        value = self._logged(names, "valid_loss")
+        epoch = int(self.epoch)
+        if value < self.best_value:
+            self.best_value = value
+            self.best_epoch = epoch
+        accuracy = self._logged(names, "pixel_accuracy")
+        if accuracy is not None and accuracy > self.best_accuracy:
+            self.best_accuracy = accuracy
+            self.best_accuracy_epoch = epoch
+        removed = prune_epoch_checkpoints(self.model_folder, self.fname, self._keep_epochs(epoch))
+        if removed:
+            print(f"only_keep_best: deleted {removed}")
+        accuracy_note = (
+            f", epoch {self.best_accuracy_epoch} (best pixel_accuracy {self.best_accuracy:.6f})"
+            if self.best_accuracy_epoch is not None else ""
+        )
+        print(
+            f"only_keep_best: keeping epoch {self.best_epoch} "
+            f"(best valid_loss {self.best_value:.6f}){accuracy_note} and epoch {epoch} (last)"
+        )
+
+    def after_fit(self):
+        # fit() removes callbacks when it returns, so the numbers have to live on the learner.
+        self.learn.only_keep_best_epoch = self.best_epoch
+        self.learn.only_keep_best_value = self.best_value
+        self.learn.only_keep_best_last_epoch = int(self.epoch)
+        self.learn.only_keep_best_accuracy_epoch = self.best_accuracy_epoch
+        self.learn.only_keep_best_accuracy = self.best_accuracy
+
+
 class BasicTrainingFastai2:
     def __init__(self, cfg, dls):
         self.cfg = cfg
@@ -883,6 +964,7 @@ class BasicTrainingFastai2:
             last_epoch = -1
         start_epoch = int(last_epoch) + 1
         
+        only_keep_best = self.cfg.get("only_keep_best", True)
         cbs = [
             GradientAccumulation(self.cfg.get("n_acc", 1)),
             GradientClip(self.cfg.get("gradient_clip", 1.0)),
@@ -902,6 +984,8 @@ class BasicTrainingFastai2:
             ),
             SkipNonFiniteGradStep(),
         ]
+        if only_keep_best:
+            cbs.append(OnlyKeepBestAndLast(self.cfg["job_name"], self.cfg["model_folder"]))
         
         #if n_batch > 0:
         #    cbs.append(DoThingsAfterBatch(n_batch=n_batch))
@@ -926,9 +1010,41 @@ class BasicTrainingFastai2:
         else:
             sys.exit(f"Unknown scheduler: {scheduler}")
         
-        # Save final model
+        # Save final model. This is the last epoch; with only_keep_best the best epoch
+        # is the other file that was kept, so the numbered copy of this last epoch is a duplicate.
         print("Saving model")
         self.learn.save(self.cfg["job_name"])
+        if self.cfg.get("only_keep_best", True):
+            best_epoch = getattr(self.learn, "only_keep_best_epoch", None)
+            best_value = getattr(self.learn, "only_keep_best_value", float("nan"))
+            best_accuracy_epoch = getattr(self.learn, "only_keep_best_accuracy_epoch", None)
+            best_accuracy = getattr(self.learn, "only_keep_best_accuracy", float("nan"))
+            last_epoch = getattr(self.learn, "only_keep_best_last_epoch", None)
+            # job_name.pth is the last epoch, so its numbered copy is a duplicate.
+            # An epoch that is also the last epoch needs no numbered file.
+            keep = {
+                epoch for epoch in (best_epoch, best_accuracy_epoch)
+                if epoch not in (None, last_epoch)
+            }
+            removed = prune_epoch_checkpoints(self.cfg["model_folder"], self.cfg["job_name"], keep)
+            if removed:
+                print(f"only_keep_best: removed the numbered copy of the last epoch {removed}")
+            job = self.cfg["job_name"]
+
+            def _checkpoint_name(epoch):
+                if epoch in (None, last_epoch):
+                    return f"{job}.pth"
+                return f"{job}_{epoch}.pth"
+
+            accuracy_note = (
+                f"; {_checkpoint_name(best_accuracy_epoch)} is the best pixel_accuracy ({best_accuracy:.6f})"
+                if best_accuracy_epoch is not None else ""
+            )
+            print(
+                f"only_keep_best: {job}.pth is the last epoch ({last_epoch}); "
+                f"{_checkpoint_name(best_epoch)} is the best valid_loss ({best_value:.6f})"
+                f"{accuracy_note}"
+            )
 
 
 # ---------------------------------------------------------------------
