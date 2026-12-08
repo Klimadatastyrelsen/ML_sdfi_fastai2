@@ -285,6 +285,13 @@ Only configs for which the corresponding `.pth` file exists are uploaded; others
 
 ---
 
+## Documentation
+
+- [docs/DSM_DTM_ndsm.md](docs/DSM_DTM_ndsm.md) — How DSM and DTM height channels are preprocessed (`height_mode` raw vs ndsm), including per-patch DTM centring and dataset-wide normalization.
+- [docs/note_on_input_size.md](docs/note_on_input_size.md) — Crop, patch and overlap settings: why sizes must be multiples of 32, training vs inference size, and BatchNorm batch-size requirements.
+
+---
+
 ## Example Dataset
 
 All example configuration files are compatible with the example dataset available at:  
