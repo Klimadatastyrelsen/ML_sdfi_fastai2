@@ -156,6 +156,12 @@ Scripts live in this repo root: `verify_functionality.py`, `check_logs.py`, and 
 
 This branch has six `test*.ini` configs (ResNet34, SegFormer, ConvNeXt V1 + UPerNet, Swin UPerNet, Swin UPerNet 4-channel RGB+CIR, etc.). Set `VERIFY_TRAIN_TIMEOUT=1800` for longer training runs if needed.
 
+Check the QGIS view builder on the same example dataset (no GPU needed):
+
+```sh
+python verify_qgis_view.py
+```
+
 Optional smoke test for Swin pretrained load (needs internet or a local Hugging Face cache):
 
 ```sh
@@ -233,6 +239,18 @@ epoch,train_loss,valid_loss,valid_accuracy,time,lr_0,lr_1,lr_2
 
 ---
 
+### Inspecting a dataset in QGIS
+
+Build one VRT per datasource (with overviews) plus a tileindex shapefile, so all tiles in `all.txt` can be browsed smoothly in QGIS, from Linux or Windows:
+
+```sh
+python -m ML_sdfi_fastai2.utils.build_qgis_view --config configs/example_configs/train_example_dataset.ini
+```
+
+Output goes to `<dataset root>/qgis_view/`. On a machine without an activated environment use `bash scripts/build_qgis_view.sh` with the same arguments. Datasets without a config, staged runs for large datasets, QGIS settings and known pitfalls: [docs/inspect_dataset_in_qgis.md](docs/inspect_dataset_in_qgis.md).
+
+---
+
 ### Downloading and uploading models (Hugging Face)
 
 Trained `.pth` models can be downloaded from or uploaded to [Hugging Face Hub](https://huggingface.co/). The default repo used by the scripts is [Danish-Agency-for-Cimate-Data/KDS_buildings](https://huggingface.co/Danish-Agency-for-Cimate-Data/KDS_buildings). The KDS models and datasets on Hugging Face are private. They are available for non-commercial use; email rajoh@kds.dk for access. The dependency `huggingface_hub` is included in the environment; ensure it is installed (`pip install huggingface_hub` if needed).
@@ -289,6 +307,7 @@ Only configs for which the corresponding `.pth` file exists are uploaded; others
 
 - [docs/DSM_DTM_ndsm.md](docs/DSM_DTM_ndsm.md) — How DSM and DTM height channels are preprocessed (`height_mode` raw vs ndsm), including per-patch DTM centring and dataset-wide normalization.
 - [docs/note_on_input_size.md](docs/note_on_input_size.md) — Crop, patch and overlap settings: why sizes must be multiples of 32, training vs inference size, and BatchNorm batch-size requirements.
+- [docs/inspect_dataset_in_qgis.md](docs/inspect_dataset_in_qgis.md) — Building VRTs, overviews and a tileindex to browse a training dataset in QGIS (any tiled dataset, from a training config or explicit folders), QGIS settings, and the pitfalls the tool handles.
 
 ---
 
